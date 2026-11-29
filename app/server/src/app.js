@@ -6,6 +6,7 @@ const { Server } = require('socket.io');
 const helmet = require('helmet');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const config = require('./config/env');
+const { controllaOrigine, origineAmmessa } = require('./middleware/auth');
 const { setupSocketHandlers } = require('./socket/socketHandler');
 
 const authRoutes = require('./routes/auth');
@@ -26,6 +27,7 @@ const createApp = ({
     corsOrigins = config.corsOrigins,
 } = {}) => {
     const app = express();
+    app.locals.https = https;
     // Fidarsi di X-Forwarded-For solo se davanti c'è davvero un proxy.
     app.set('trust proxy', trustProxy);
     const server = http.createServer(app);
@@ -34,8 +36,15 @@ const createApp = ({
     // stessa origine (produzione e proxy di Vite in sviluppo).
     const opzioniCors = corsOrigins.length > 0 ? { origin: corsOrigins, credentials: true } : null;
 
-    const io = new Server(server, opzioniCors ? { cors: opzioniCors } : {});
-    setupSocketHandlers(io);
+    const io = new Server(server, {
+        ...(opzioniCors ? { cors: opzioniCors } : {}),
+        // Il cookie di sessione viaggia anche nel WebSocket: si accettano solo connessioni
+        // dal nostro sito (o da quelli dichiarati), non da pagine di terzi.
+        allowRequest: (req, callback) => {
+            callback(null, origineAmmessa(req.headers.origin, req.headers.host, corsOrigins));
+        },
+    });
+    setupSocketHandlers(io, { https });
 
     if (opzioniCors) {
         app.use(cors(opzioniCors));
@@ -58,8 +67,10 @@ const createApp = ({
         })
     );
 
+    // Le richieste che modificano dati devono partire dal nostro sito (protezione CSRF).
+    app.use('/api', controllaOrigine(corsOrigins));
+
     app.use(express.json({ limit: '100kb' }));
-    app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
     // Freno ai tentativi di indovinare le password e alle registrazioni in massa.
     const opzioniLimite = {

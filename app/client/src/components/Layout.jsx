@@ -6,9 +6,13 @@ function Layout({ children }) {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
 
-    const handleLogout = () => {
-        logout();
-        navigate('/login');
+    const handleLogout = async () => {
+        try {
+            await logout();
+            navigate('/login');
+        } catch {
+            window.alert('Non sono riuscito a farti uscire. Controlla la connessione e riprova.');
+        }
     };
 
     return (
