@@ -15,12 +15,12 @@ const rispondi = (ack, esito) => {
     if (typeof ack === 'function') ack(esito);
 };
 
-const setupSocketHandlers = (io) => {
+const setupSocketHandlers = (io, { https } = {}) => {
     impostaIo(io);
 
     // Il socket usa lo stesso cookie httpOnly delle API.
     io.use(async (socket, next) => {
-        const token = tokenDaCookie(socket.handshake.headers.cookie);
+        const token = tokenDaCookie(socket.handshake.headers.cookie, https);
         if (!token) {
             return next(new Error('Authentication error'));
         }

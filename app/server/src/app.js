@@ -27,6 +27,7 @@ const createApp = ({
     corsOrigins = config.corsOrigins,
 } = {}) => {
     const app = express();
+    app.locals.https = https;
     // Fidarsi di X-Forwarded-For solo se davanti c'è davvero un proxy.
     app.set('trust proxy', trustProxy);
     const server = http.createServer(app);
@@ -43,7 +44,7 @@ const createApp = ({
             callback(null, origineAmmessa(req.headers.origin, req.headers.host, corsOrigins));
         },
     });
-    setupSocketHandlers(io);
+    setupSocketHandlers(io, { https });
 
     if (opzioniCors) {
         app.use(cors(opzioniCors));
@@ -70,7 +71,6 @@ const createApp = ({
     app.use('/api', controllaOrigine(corsOrigins));
 
     app.use(express.json({ limit: '100kb' }));
-    app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
     // Freno ai tentativi di indovinare le password e alle registrazioni in massa.
     const opzioniLimite = {

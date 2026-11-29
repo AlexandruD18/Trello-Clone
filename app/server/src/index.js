@@ -11,6 +11,13 @@ const termina = async (messaggio, errore) => {
 };
 
 const avvia = async () => {
+    if (config.env === 'production' && !config.https) {
+        console.warn(
+            'Attenzione: NODE_ENV=production senza HTTPS=true. Se il sito è servito in HTTPS ' +
+                'imposta HTTPS=true: il cookie di sessione deve essere Secure.'
+        );
+    }
+
     try {
         await sequelize.authenticate();
     } catch (errore) {

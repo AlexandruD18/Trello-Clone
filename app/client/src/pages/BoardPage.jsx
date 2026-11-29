@@ -420,8 +420,12 @@ function BoardPage() {
     };
 
     const handleLogout = async () => {
-        await logout();
-        navigate('/login');
+        try {
+            await logout();
+            navigate('/login');
+        } catch {
+            window.alert('Non sono riuscito a farti uscire. Controlla la connessione e riprova.');
+        }
     };
 
     if (loading) {

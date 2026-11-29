@@ -34,12 +34,11 @@ export function AuthProvider({ children }) {
         return res.data;
     };
 
+    // Si risulta usciti solo se il server ha davvero cancellato il cookie: altrimenti,
+    // su un computer condiviso, chi arriva dopo si ritroverebbe dentro l'account.
     const logout = async () => {
-        try {
-            await api.post('/auth/logout');
-        } finally {
-            setUser(null);
-        }
+        await api.post('/auth/logout');
+        setUser(null);
     };
 
     return (

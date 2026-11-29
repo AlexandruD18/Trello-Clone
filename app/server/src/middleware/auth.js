@@ -3,7 +3,9 @@ const cookie = require('cookie');
 const { User } = require('../models');
 const config = require('../config/env');
 
-const NOME_COOKIE = 'sessione';
+// In HTTPS il cookie si chiama __Host-sessione: il browser lo accetta solo se è
+// Secure, con Path=/ e senza Domain, quindi un sottodominio non lo può sovrascrivere.
+const nomeCookie = (https) => (https ? '__Host-sessione' : 'sessione');
 const DURATA_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Verifica un token di sessione e restituisce il payload (lancia se non valido).
@@ -16,35 +18,46 @@ const generateToken = (user) =>
         expiresIn: Math.floor(DURATA_MS / 1000),
     });
 
+// La modalità HTTPS è una proprietà dell'app (createApp la mette in app.locals),
+// così i test possono provarla senza cambiare la configurazione globale.
+const inHttps = (reqOres) => Boolean(reqOres?.app?.locals?.https ?? config.https);
+
 // Il token sta in un cookie httpOnly: gli script della pagina non possono leggerlo.
-const opzioniCookie = () => ({
+const opzioniCookie = (https) => ({
     httpOnly: true,
     sameSite: 'lax',
-    secure: config.https,
+    secure: https,
     path: '/',
 });
 
 const impostaSessione = (res, user) => {
-    res.cookie(NOME_COOKIE, generateToken(user), { ...opzioniCookie(), maxAge: DURATA_MS });
+    const https = inHttps(res);
+    res.cookie(nomeCookie(https), generateToken(user), {
+        ...opzioniCookie(https),
+        maxAge: DURATA_MS,
+    });
 };
 
 const cancellaSessione = (res) => {
-    res.clearCookie(NOME_COOKIE, opzioniCookie());
+    const https = inHttps(res);
+    res.clearCookie(nomeCookie(https), opzioniCookie(https));
 };
 
-const tokenDaCookie = (intestazioneCookie) =>
-    intestazioneCookie ? cookie.parse(intestazioneCookie)[NOME_COOKIE] || null : null;
+const tokenDaCookie = (intestazioneCookie, https = config.https) =>
+    intestazioneCookie ? cookie.parse(intestazioneCookie)[nomeCookie(https)] || null : null;
 
 // Dal token all'utente, controllando che la sessione non sia stata chiusa altrove.
 const utenteDaToken = async (token) => {
     const payload = verifyToken(token);
     const user = await User.findByPk(payload.userId);
-    if (!user || (payload.v || 0) !== user.sessionVersion) return null;
+    // Solo i token del formato nuovo: quelli emessi quando stavano in localStorage
+    // (senza v) potrebbero essere stati letti da uno script e non devono valere.
+    if (!user || typeof payload.v !== 'number' || payload.v !== user.sessionVersion) return null;
     return { user, payload };
 };
 
 const authenticate = async (req, res, next) => {
-    const token = tokenDaCookie(req.headers.cookie);
+    const token = tokenDaCookie(req.headers.cookie, inHttps(req));
     if (!token) {
         return res.status(401).json({ error: 'Devi accedere per continuare' });
     }
@@ -58,6 +71,10 @@ const authenticate = async (req, res, next) => {
         req.userId = sessione.user.id;
         next();
     } catch (error) {
+        // Un guasto del database non è colpa della sessione: il cookie resta e si risponde 500.
+        if (!['JsonWebTokenError', 'TokenExpiredError', 'NotBeforeError'].includes(error.name)) {
+            return next(error);
+        }
         cancellaSessione(res);
         if (error.name === 'TokenExpiredError') {
             return res.status(401).json({ error: 'Sessione scaduta: accedi di nuovo' });
@@ -75,7 +92,9 @@ const origineAmmessa = (origine, host, corsOrigins = config.corsOrigins) => {
     if (!origine) return true; // stesso sito senza Origin o client non browser
     if (corsOrigins.includes(origine)) return true;
     try {
-        return new URL(origine).host === host;
+        // Host normalizzato come l'Origin: minuscole e senza la porta di default.
+        const daOrigine = new URL(origine);
+        return daOrigine.host === new URL(`${daOrigine.protocol}//${host}`).host;
     } catch {
         return false;
     }
