@@ -31,43 +31,57 @@ const getArchiviati = async (req, res) => {
     }
 };
 
+// Risposta comune: 409 se i deadlock non si risolvono, 500 per il resto.
+const rispondiErrore = (res, error, messaggio) => {
+    if (error.status === 409) return res.status(409).json({ error: error.message });
+    console.error(`${messaggio}:`, error);
+    return res.status(500).json({ error: messaggio });
+};
+
+const BOARD_ARCHIVIATA = 'Ripristina prima la board';
+
 const restoreList = async (req, res) => {
     try {
-        if (req.board.isArchived) {
-            return res.status(400).json({ error: 'Ripristina prima la board' });
-        }
-        const lista = await transazioneConRiprova(sequelize, async (transaction) => {
-            await bloccaContenitori(Board, [req.board.id], transaction);
-            const trovata = await List.findByPk(req.params.id, { transaction });
-            if (!trovata.isArchived) return trovata;
+        const esito = await transazioneConRiprova(sequelize, async (transaction) => {
+            // Si ricontrolla la riga bloccata: la board può essere stata archiviata
+            // dopo il controllo del middleware.
+            const [board] = await bloccaContenitori(Board, [req.board.id], transaction);
+            if (!board || board.isArchived) return { stato: 400, errore: BOARD_ARCHIVIATA };
+            const lista = await List.findByPk(req.params.id, { transaction });
+            if (!lista) return { stato: 404, errore: 'Lista non trovata' };
+            if (!lista.isArchived) return { lista };
             // Torna in fondo alla board.
             const { posizione } = await posizionePerIndice({
                 modello: List,
-                dove: { boardId: req.board.id, isArchived: false },
+                dove: { boardId: board.id, isArchived: false },
                 indice: Number.MAX_SAFE_INTEGER,
                 transaction,
             });
-            await trovata.update({ isArchived: false, position: posizione }, { transaction });
-            return trovata;
+            await lista.update({ isArchived: false, position: posizione }, { transaction });
+            return { lista };
         });
+        if (esito.errore) return res.status(esito.stato).json({ error: esito.errore });
+
         notificaBoard(req, req.board.id, 'board:refresh');
-        res.json(lista);
+        res.json(esito.lista);
     } catch (error) {
-        console.error('Restore list error:', error);
-        res.status(500).json({ error: 'Ripristino della lista non riuscito' });
+        rispondiErrore(res, error, 'Ripristino della lista non riuscito');
     }
 };
 
 const restoreCard = async (req, res) => {
     try {
-        if (req.board.isArchived) {
-            return res.status(400).json({ error: 'Ripristina prima la board' });
-        }
         const esito = await transazioneConRiprova(sequelize, async (transaction) => {
+            // Stesso ordine di restoreList e moveList: prima la board, poi la lista.
+            const [board] = await bloccaContenitori(Board, [req.board.id], transaction);
+            if (!board || board.isArchived) return { stato: 400, errore: BOARD_ARCHIVIATA };
             const card = await Card.findByPk(req.params.id, { transaction });
+            if (!card) return { stato: 404, errore: 'Card non trovata' };
             const [lista] = await bloccaContenitori(List, [card.listId], transaction);
+            if (!lista) return { stato: 404, errore: 'Lista non trovata' };
             if (lista.isArchived) {
                 return {
+                    stato: 400,
                     errore: 'La lista di questa card è archiviata: ripristina prima la lista',
                 };
             }
@@ -82,13 +96,12 @@ const restoreCard = async (req, res) => {
             await card.update({ isArchived: false, position: posizione }, { transaction });
             return { card };
         });
-        if (esito.errore) return res.status(400).json({ error: esito.errore });
+        if (esito.errore) return res.status(esito.stato).json({ error: esito.errore });
 
         notificaBoard(req, req.board.id, 'board:refresh');
         res.json(esito.card);
     } catch (error) {
-        console.error('Restore card error:', error);
-        res.status(500).json({ error: 'Ripristino della card non riuscito' });
+        rispondiErrore(res, error, 'Ripristino della card non riuscito');
     }
 };
 

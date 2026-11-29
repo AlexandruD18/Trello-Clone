@@ -1,9 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import { api, registraUtente } from './helpers.js';
 
 const require = createRequire(import.meta.url);
-const { BoardMember } = require('../src/models');
+const { BoardMember, Board, List, Card } = require('../src/models');
 
 const prepara = async () => {
     const anna = await registraUtente('Anna');
@@ -85,6 +85,38 @@ describe('ripristino di liste e card', () => {
         expect((await api().post(`/api/lists/${lista.id}/restore`).set(anna.auth)).status).toBe(
             400
         );
+    });
+
+    // La board viene archiviata tra il controllo del middleware e la transazione:
+    // il middleware la vede ancora attiva, il controller deve accorgersene.
+    it.each(['lista', 'card'])(
+        'non ripristina una %s se la board è stata archiviata nel frattempo',
+        async (tipo) => {
+            const { anna, board, lista, card } = await prepara();
+            const id = tipo === 'lista' ? lista.id : card.id;
+            const percorso = tipo === 'lista' ? 'lists' : 'cards';
+            await api().delete(`/api/${percorso}/${id}`).set(anna.auth);
+            const attiva = await Board.findByPk(board.id);
+            await api().delete(`/api/boards/${board.id}`).set(anna.auth);
+
+            const spia = vi.spyOn(Board, 'findByPk').mockResolvedValueOnce(attiva);
+            try {
+                const res = await api().post(`/api/${percorso}/${id}/restore`).set(anna.auth);
+                expect(res.status).toBe(400);
+                expect(res.body.error).toBe('Ripristina prima la board');
+            } finally {
+                spia.mockRestore();
+            }
+            const modello = tipo === 'lista' ? List : Card;
+            expect((await modello.findByPk(id)).isArchived).toBe(true);
+        }
+    );
+
+    it('risponde 404 a una card o lista inesistente', async () => {
+        const { anna } = await prepara();
+        const finto = '00000000-0000-4000-8000-000000000000';
+        expect((await api().post(`/api/cards/${finto}/restore`).set(anna.auth)).status).toBe(404);
+        expect((await api().post(`/api/lists/${finto}/restore`).set(anna.auth)).status).toBe(404);
     });
 
     it('ripristinare serve almeno il ruolo member', async () => {
