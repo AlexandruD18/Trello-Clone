@@ -30,13 +30,25 @@ const User = sequelize.define(
             type: DataTypes.STRING(500),
             allowNull: true,
         },
+        // Cresce di uno a ogni "esci da tutti i dispositivi": i token vecchi smettono di valere.
+        sessionVersion: {
+            type: DataTypes.INTEGER,
+            allowNull: false,
+            defaultValue: 0,
+            field: 'session_version',
+        },
     },
     {
         tableName: 'users',
-        // La password non esce mai dalle query normali, nemmeno dentro le include.
-        // Solo il login usa lo scope 'withPassword'.
-        defaultScope: { attributes: { exclude: ['password'] } },
-        scopes: { withPassword: { attributes: { include: ['password'] } } },
+        // Password ed email non escono mai dalle query normali, nemmeno dentro le
+        // include (membri di board e card, autori dei commenti). Il login usa
+        // 'withPassword', il proprio profilo 'profilo'.
+        defaultScope: { attributes: { exclude: ['password', 'email'] } },
+        scopes: {
+            withPassword: { attributes: { include: ['password', 'email'] } },
+            // Uno scope sostituisce quello di default: la password va esclusa di nuovo.
+            profilo: { attributes: { exclude: ['password'] } },
+        },
         hooks: {
             beforeCreate: async (user) => {
                 if (user.password) {
@@ -57,6 +69,7 @@ const User = sequelize.define(
 User.prototype.toJSON = function () {
     const values = { ...this.get() };
     delete values.password;
+    delete values.sessionVersion;
     return values;
 };
 

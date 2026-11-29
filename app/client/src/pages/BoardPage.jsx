@@ -68,6 +68,12 @@ function BoardPage() {
         if (!socket) return;
 
         const handlers = {
+            // Un admin ci ha tolto dalla board: non c'è più niente da mostrare qui.
+            // Il filtro più sotto lascia passare solo gli eventi di questa board.
+            'board:accesso-revocato': () => {
+                // Il messaggio per l'utente arriva con la #21, insieme agli altri avvisi della home.
+                navigate('/', { replace: true });
+            },
             'list:created': (data) => {
                 setLists((prev) => [...prev, { ...data.list, cards: [] }]);
             },
@@ -419,9 +425,13 @@ function BoardPage() {
         }
     };
 
-    const handleLogout = () => {
-        logout();
-        navigate('/login');
+    const handleLogout = async () => {
+        try {
+            await logout();
+            navigate('/login');
+        } catch {
+            window.alert('Non sono riuscito a farti uscire. Controlla la connessione e riprova.');
+        }
     };
 
     if (loading) {

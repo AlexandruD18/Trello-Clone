@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const { sequelize, User, Workspace, WorkspaceMember } = require('../models');
-const { generateToken } = require('../middleware/auth');
+const { impostaSessione, cancellaSessione } = require('../middleware/auth');
+const { chiudiSocketUtente } = require('../socket/eventi');
 const { validaRegistrazione, validaLogin, normalizzaEmail } = require('../validation/auth');
 
 // Hash di una password qualsiasi: se l'email non esiste il login impiega
@@ -40,11 +41,8 @@ const register = async (req, res) => {
             return { user: nuovoUtente, workspace: nuovoWorkspace };
         });
 
-        res.status(201).json({
-            user: user.toJSON(),
-            token: generateToken(user.id),
-            workspace,
-        });
+        impostaSessione(res, user);
+        res.status(201).json({ user: user.toJSON(), workspace });
     } catch (error) {
         // Due registrazioni simultanee con la stessa email: vince la prima.
         if (error.name === 'SequelizeUniqueConstraintError') {
@@ -73,10 +71,8 @@ const login = async (req, res) => {
             return res.status(401).json({ error: 'Email o password non corrette' });
         }
 
-        res.json({
-            user: user.toJSON(),
-            token: generateToken(user.id),
-        });
+        impostaSessione(res, user);
+        res.json({ user: user.toJSON() });
     } catch (error) {
         console.error('Login error:', error);
         res.status(500).json({ error: 'Accesso non riuscito' });
@@ -84,7 +80,34 @@ const login = async (req, res) => {
 };
 
 const me = async (req, res) => {
-    res.json({ user: req.user.toJSON() });
+    try {
+        // L'email è esclusa dallo scope di default: per il proprio profilo si rilegge.
+        const profilo = await User.scope('profilo').findByPk(req.userId);
+        res.json({ user: profilo.toJSON() });
+    } catch (error) {
+        console.error('Me error:', error);
+        res.status(500).json({ error: 'Profilo non disponibile' });
+    }
 };
 
-module.exports = { register, login, me };
+// Esci da questo dispositivo: il cookie viene cancellato.
+const logout = (req, res) => {
+    cancellaSessione(res);
+    res.json({ message: 'Sei uscito' });
+};
+
+// Esci da tutti i dispositivi: la versione della sessione cresce e ogni token già
+// emesso (anche su altri computer o telefoni) smette di valere.
+const logoutAll = async (req, res) => {
+    try {
+        await req.user.increment('sessionVersion');
+        chiudiSocketUtente(req.user.id);
+        cancellaSessione(res);
+        res.json({ message: 'Sei uscito da tutti i dispositivi' });
+    } catch (error) {
+        console.error('Logout all error:', error);
+        res.status(500).json({ error: 'Uscita non riuscita' });
+    }
+};
+
+module.exports = { register, login, me, logout, logoutAll };

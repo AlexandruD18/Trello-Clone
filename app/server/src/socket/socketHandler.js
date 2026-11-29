@@ -1,7 +1,7 @@
-const { verifyToken } = require('../middleware/auth');
+const { tokenDaCookie, utenteDaToken } = require('../middleware/auth');
 const { Board } = require('../models');
 const { ruoloBoard } = require('../middleware/permessi');
-const { impostaIo, stanzaBoard } = require('./eventi');
+const { impostaIo, stanzaBoard, impostaControlloAccesso } = require('./eventi');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -15,18 +15,20 @@ const rispondi = (ack, esito) => {
     if (typeof ack === 'function') ack(esito);
 };
 
-const setupSocketHandlers = (io) => {
+const setupSocketHandlers = (io, { https } = {}) => {
     impostaIo(io);
 
-    io.use((socket, next) => {
-        const token = socket.handshake.auth && socket.handshake.auth.token;
+    // Il socket usa lo stesso cookie httpOnly delle API.
+    io.use(async (socket, next) => {
+        const token = tokenDaCookie(socket.handshake.headers.cookie, https);
         if (!token) {
             return next(new Error('Authentication error'));
         }
         try {
-            const payload = verifyToken(token);
-            socket.userId = payload.userId;
-            socket.data.scadenza = payload.exp ? payload.exp * 1000 : null;
+            const sessione = await utenteDaToken(token);
+            if (!sessione) return next(new Error('Authentication error'));
+            socket.userId = sessione.user.id;
+            socket.data.scadenza = sessione.payload.exp ? sessione.payload.exp * 1000 : null;
             next();
         } catch {
             next(new Error('Authentication error'));
@@ -50,6 +52,24 @@ const setupSocketHandlers = (io) => {
             io.to(stanza).emit('user:left', { boardId, userId: socket.userId, users });
         }
     };
+
+    // Chi non ha più accesso a una board esce subito dalla sua stanza.
+    impostaControlloAccesso(async (board, userId) => {
+        const stanza = stanzaBoard(board.id);
+        if (await ruoloBoard(userId, board)) return;
+        // Anche i socket con un join-board in corso: il controllo del ruolo che stanno
+        // facendo può essere partito prima della rimozione. Azzerando boardRichiesta,
+        // quel join risponde "Richiesta superata" e non entra nella stanza.
+        const coinvolti = [...io.of('/').sockets.values()].filter(
+            (s) =>
+                s.userId === userId && (s.rooms.has(stanza) || s.data.boardRichiesta === board.id)
+        );
+        for (const s of coinvolti) {
+            esci(s, board.id);
+            if (s.data.boardRichiesta === board.id) s.data.boardRichiesta = null;
+            s.emit('board:accesso-revocato', { boardId: board.id });
+        }
+    });
 
     io.on('connection', (socket) => {
         // Alla scadenza del token il socket si chiude: serve un nuovo login.
