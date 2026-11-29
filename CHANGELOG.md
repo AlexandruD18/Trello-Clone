@@ -4,9 +4,9 @@ Le modifiche importanti del progetto. Il formato segue [Keep a Changelog](https:
 
 ## [Non rilasciato]
 
-Previsto con la #21: interfaccia in italiano, componenti del client divisi, React 19 e Tailwind 4, stato "archiviata" e ripristino nell'interfaccia.
+Previsto con la #21: interfaccia in italiano, componenti del client divisi, React 19 e Tailwind 4, stato "archiviata" e ripristino nell'interfaccia, voce di menu "Esci da tutti i dispositivi", notifiche al posto di `window.alert`.
 
-## [1.1.0] - 2026-11-25
+## [1.1.0] - 2026-11-29
 
 Bonifica completa dopo l'analisi del 22 novembre 2026: sicurezza, struttura, database, test e CI. Le PR su sessione, permessi e migrazioni hanno ciascuna un rapporto di revisione in `docs/revisioni`.
 
@@ -14,7 +14,7 @@ Bonifica completa dopo l'analisi del 22 novembre 2026: sicurezza, struttura, dat
 
 - Controllo dei permessi su tutte le risorse: prima bastava il login per leggere, modificare e cancellare le board degli altri (#15).
 - Socket.IO: si entra nella stanza di una board solo con un ruolo, e gli eventi partono dal server dopo il salvataggio; prima il server ritrasmetteva quelli inviati dai client (#16).
-- Sessione in un cookie `httpOnly` e `SameSite=Lax` al posto del token in `localStorage`; logout e "esci da tutti i dispositivi"; controllo dell'origine contro CSRF e WebSocket da altri siti (#20).
+- Sessione in un cookie `httpOnly` e `SameSite=Lax` al posto del token in `localStorage` (in HTTPS si chiama `__Host-sessione` ed è `Secure`); logout e "esci da tutti i dispositivi"; controllo dell'origine contro CSRF e WebSocket da altri siti; le API accettano solo JSON. I token emessi prima di questa versione non valgono più: dopo il deploy tutti rifanno il login (#20).
 - `JWT_SECRET` obbligatorio: è stato tolto il segreto di riserva scritto nel codice (#14).
 - Password ed email non escono più dalle risposte, nemmeno dentro i membri di board e card (#14, #48).
 - Helmet con CSP, rate limit su login, registrazione e inviti, validazione dell'input, corpo limitato a 100 kB (#14).
@@ -23,7 +23,7 @@ Bonifica completa dopo l'analisi del 22 novembre 2026: sicurezza, struttura, dat
 ### Aggiunto
 
 - Membri della board: inviti per email, cambio di ruolo, rimozione e uscita; chi perde l'accesso esce subito dal tempo reale (#48).
-- Board, liste e card archiviate in sola lettura, con ripristino ed elenco dell'archivio (#46, #52).
+- Board, liste e card archiviate in sola lettura, con ripristino ed elenco dell'archivio via API (#46, #52).
 - Migrazioni del database con Umzug e i comandi `db:migrate`, `db:pending`, `db:migrate:undo`, `db:verifica` (#17).
 - Test automatici delle API e del tempo reale con Vitest, Supertest e un MySQL vero (#13).
 - CI su GitHub Actions (lint, formattazione, test, build), protezione di `main`, Dependabot, template di issue e PR (#12, #22).

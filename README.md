@@ -136,7 +136,7 @@ Eventi Socket.IO inviati dal server a chi segue una board: `list:created`, `list
 
 ## Sicurezza
 
-- **Sessione** in un cookie `httpOnly` e `SameSite=Lax`, con `Secure` in HTTPS: gli script della pagina non possono leggerla. "Esci da tutti i dispositivi" invalida ogni sessione aperta.
+- **Sessione** in un cookie `httpOnly` e `SameSite=Lax`; in HTTPS si chiama `__Host-sessione` ed è `Secure`, così un sottodominio non lo può sovrascrivere. Gli script della pagina non possono leggerla. "Esci da tutti i dispositivi" (`POST /api/auth/logout-all`) invalida ogni sessione aperta.
 - **CSRF e WebSocket da altri siti**: le richieste che modificano dati e le connessioni Socket.IO sono accettate solo dalla stessa origine o da `CORS_ORIGINS`.
 - **Permessi** controllati su ogni risorsa, anche quando si passa da un id all'altro: lista, card, checklist, commento ed etichetta risalgono alla loro board.
 - **Dati personali**: password ed email non escono dalle API; l'email si vede solo nel proprio profilo.
@@ -170,7 +170,9 @@ Prima del primo deploy di questa versione:
 2. `npm run db:verifica` sul database esistente, per controllare che corrisponda ai modelli;
 3. le migrazioni partono da sole nel deploy; il server non si avvia se ne manca qualcuna.
 
-Dopo il deploy tutti devono rifare il login: la sessione ora sta in un cookie.
+Dopo il deploy tutti devono rifare il login: la sessione ora sta in un cookie. Succede di nuovo una volta se si passa a `HTTPS=true`, perché il cookie cambia nome.
+
+Se davanti c'è un reverse proxy deve passare l'header `Host` invariato (con nginx `proxy_set_header Host $host;`), altrimenti le modifiche vengono rifiutate come richieste da un altro sito.
 
 ## Documentazione
 
