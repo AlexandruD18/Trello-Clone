@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createRequire } from 'node:module';
 import request from 'supertest';
 import { io as connetti } from 'socket.io-client';
-import { PASSWORD } from './helpers.js';
+import { PASSWORD, cookieSessione } from './helpers.js';
 
 const require = createRequire(import.meta.url);
 const { createApp } = require('../src/app');
@@ -18,7 +18,8 @@ const registra = async (nome) => {
     const res = await request(app)
         .post('/api/auth/register')
         .send({ email, password: PASSWORD, name: nome });
-    return { ...res.body, email, auth: { Authorization: `Bearer ${res.body.token}` } };
+    const token = cookieSessione(res);
+    return { ...res.body, email, token, auth: { Cookie: token } };
 };
 
 const creaBoard = async (proprietario) =>
@@ -129,7 +130,7 @@ describe('membri della board', () => {
             const dario = await registra('Dario');
             await invita(anna, board, dario.email, 'member');
             const socket = connetti(url, {
-                auth: { token: dario.token },
+                extraHeaders: { Cookie: dario.token },
                 transports: ['websocket'],
             });
             socketAperti.push(socket);
@@ -243,7 +244,10 @@ describe('membri della board', () => {
             .set(anna.auth)
             .send({ userId: carla.user.id });
 
-        const socket = connetti(url, { auth: { token: carla.token }, transports: ['websocket'] });
+        const socket = connetti(url, {
+            extraHeaders: { Cookie: carla.token },
+            transports: ['websocket'],
+        });
         socketAperti.push(socket);
         await new Promise((resolve) => socket.once('connect', resolve));
         await new Promise((resolve) => socket.emit('join-board', board.id, resolve));

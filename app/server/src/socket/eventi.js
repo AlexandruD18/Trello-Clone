@@ -69,6 +69,14 @@ const verificaAccessoSocket = async (board, userId) => {
     }
 };
 
+// Chiude tutti i socket aperti da un utente (dopo "esci da tutti i dispositivi").
+const chiudiSocketUtente = (userId) => {
+    if (!io) return;
+    for (const socket of io.of('/').sockets.values()) {
+        if (socket.userId === userId) socket.disconnect(true);
+    }
+};
+
 module.exports = {
     impostaIo,
     notificaBoard,
@@ -76,4 +84,5 @@ module.exports = {
     stanzaBoard,
     impostaControlloAccesso,
     verificaAccessoSocket,
+    chiudiSocketUtente,
 };
