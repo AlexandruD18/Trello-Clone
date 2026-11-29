@@ -87,3 +87,24 @@ Va aggiunto un test che archivia la board in parallelo (per esempio tenendo il l
 Esito: da correggere
 
 I problemi 1 e 2 vanno chiusi prima del merge: la correzione è piccola e rende reale la garanzia che il commento in `permessi.js` chiede al controller. Gli altri tre sono suggerimenti.
+
+## Seconda verifica (29/11/2026)
+
+Commit verificati: `5de9db0` (fix: ripristino che ricontrolla la board bloccata; 409 e 404 coerenti) e `8e5e74b` (merge di `main` con la sessione in cookie, #54). Dopo il merge, il diff con `main` tocca solo i file del ripristino e questo rapporto.
+
+| Punto | Stato | Come l'ho verificato |
+|---|---|---|
+| 1. `restoreList` e board archiviata nel frattempo | Corretto | `archivioController.js:48-49` ricontrolla `isArchived` sulla riga bloccata. Race riprodotta di nuovo: ora 400, la lista resta archiviata. |
+| 2. `restoreCard` e board archiviata nel frattempo | Corretto | `archivioController.js:76-80` blocca prima la board e poi la lista. Race riprodotta: 400, la card resta archiviata. |
+| 3. 409 diventato 500 | Corretto | `rispondiErrore` (`archivioController.js:35-39`) gira `ConflittoConcorrenza` come 409, come gli altri controller. |
+| 4. Elemento sparito durante il ripristino | Corretto | 404 per card e lista mancanti (righe 51, 79, 81). Con un id inesistente entrambe le route rispondono 404. |
+| 5. Archivio senza limite | Aperto, resta un suggerimento | Nessuna modifica, come concordato. |
+
+Altri controlli:
+
+- **Ordine dei lock.** Board e poi lista in `restoreCard` e `restoreList`. Nel codice nessun percorso blocca una lista e poi una board: `createList` e `moveList` bloccano solo la board, `createCard` e `moveCard` solo liste. Quindi non si aggiungono deadlock. Nel mio script ho ottenuto un deadlock solo con una transazione di prova che bloccava nell'ordine inverso (lista, poi board), cosa che l'app non fa. MySQL ha interrotto la transazione di prova e il ripristino è andato avanti.
+- **Test nuovi.** Il test con `vi.spyOn(Board, 'findByPk')` fa vedere al middleware la board ancora attiva. Il lock in `bloccaContenitori` usa `findAll`, quindi resta reale. Il test simula proprio la finestra del problema e fallirebbe con il codice precedente.
+- **Regressioni dopo il merge della #54.** Le route di ripristino passano da `authenticate` a cookie e dal controllo dell'origine sulle richieste che modificano dati. Lo script, adattato al cookie di sessione, conferma gli altri casi: lista archiviata durante il ripristino di una card (400), dieci ripristini paralleli con posizioni tutte distinte, archivio di una board vuota (200), nessuna email nell'archivio.
+- **Suite.** `DB_NAME=trello_test_rev3 npm test`: 11 file, 83 test passati, 1 saltato.
+
+Esito: approvata
