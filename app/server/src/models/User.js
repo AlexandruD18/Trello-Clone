@@ -39,7 +39,8 @@ const User = sequelize.define(
         defaultScope: { attributes: { exclude: ['password', 'email'] } },
         scopes: {
             withPassword: { attributes: { include: ['password', 'email'] } },
-            profilo: { attributes: { include: ['email'] } },
+            // Uno scope sostituisce quello di default: la password va esclusa di nuovo.
+            profilo: { attributes: { exclude: ['password'] } },
         },
         hooks: {
             beforeCreate: async (user) => {
